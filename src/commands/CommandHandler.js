@@ -1,3 +1,5 @@
+import { MessageMedia } from 'whatsapp-web.js';
+
 export class CommandHandler {
   constructor(database, gameSystem, imageManager, aiManager) {
     this.db = database;
@@ -7,6 +9,21 @@ export class CommandHandler {
 
     // États de création de personnage par utilisateur
     this.creationStates = new Map();
+  }
+
+  async sendImage(message, imageObject) {
+    if (imageObject && imageObject.path && imageObject.toMessageMedia) {
+      try {
+        const media = MessageMedia.fromFilePath(imageObject.path);
+        await message.reply(media);
+      } catch (error) {
+        console.error('❌ Error sending media:', error);
+      }
+    } else if (imageObject && typeof imageObject === 'string') {
+        // Fallback for simple paths, if any are left
+        const media = MessageMedia.fromFilePath(imageObject);
+        await message.reply(media);
+    }
   }
 
   async handleCommand(message, phoneNumber, messageText, isGroup) {
@@ -110,9 +127,6 @@ export class CommandHandler {
       // Créer le joueur
       await this.db.createPlayer(phoneNumber, username || null);
       
-      // Envoyer l'image du menu avec le message de bienvenue
-      const menuImage = await this.images.getMainMenuImage();
-      
       await message.reply('🎉 **BIENVENUE DANS FRICTION: ULTIMATE** 🎉\n\n' +
         '⚔️ Tu viens de pénétrer dans le monde le plus impitoyable jamais créé.\n\n' +
         '**Commandes essentielles:**\n' +
@@ -124,9 +138,8 @@ export class CommandHandler {
         '🎯 Commence par créer ton personnage avec `/create`');
 
       // Envoyer l'image du menu
-      if (menuImage) {
-        await message.reply(menuImage);
-      }
+      const menuImage = await this.images.getMainMenuImage();
+      await this.sendImage(message, menuImage);
 
     } catch (error) {
       console.error('❌ Registration error:', error);
@@ -137,7 +150,6 @@ export class CommandHandler {
   async handleCreateCharacter(message, player) {
     if (!player) return;
 
-    // Vérifier si le joueur a déjà un personnage actif
     const existingCharacter = await this.db.getActiveCharacter(player.id);
     if (existingCharacter) {
       await message.reply('⚠️ Tu possèdes déjà un personnage actif !\n\n' +
@@ -146,14 +158,8 @@ export class CommandHandler {
       return;
     }
 
-    // Démarrer le processus de création
-    this.creationStates.set(player.id, {
-      step: 'name',
-      data: {}
-    });
+    this.creationStates.set(player.id, { step: 'name', data: {} });
 
-    const characterImages = await this.images.getCharacterCreationImages();
-    
     await message.reply('🎭 **CRÉATION DE PERSONNAGE** 🎭\n\n' +
       '⚔️ Dans FRICTION: ULTIMATE, ton personnage détermine ton destin.\n\n' +
       '**Étape 1: Nom du personnage**\n' +
@@ -161,9 +167,13 @@ export class CommandHandler {
       '(Entre 2 et 20 caractères)\n\n' +
       '💀 Souviens-toi: ici, le nom que tu portes peut devenir légendaire... ou être oublié dans le sang.');
 
-    // Envoyer images de référence
-    if (characterImages.male) await message.reply(characterImages.male);
-    if (characterImages.female) await message.reply(characterImages.female);
+    const characterImages = await this.images.getCharacterCreationImages();
+    if (characterImages) {
+        await message.reply('Modèle masculin de base:');
+        await this.sendImage(message, { path: characterImages.male, toMessageMedia: true });
+        await message.reply('Modèle féminin de base:');
+        await this.sendImage(message, { path: characterImages.female, toMessageMedia: true });
+    }
   }
 
   async handleCharacterCreationStep(message, player, input) {
@@ -224,7 +234,6 @@ export class CommandHandler {
     state.data.gender = selectedGender;
     state.step = 'kingdom';
 
-    // Générer la liste des royaumes
     const kingdomList = Object.entries(this.game.constants.KINGDOMS)
       .map(([key, kingdom], index) => `${index + 1}. **${kingdom.name}**\n   ${kingdom.description}`)
       .join('\n\n');
@@ -242,12 +251,10 @@ export class CommandHandler {
     const kingdoms = Object.keys(this.game.constants.KINGDOMS);
     let selectedKingdom;
 
-    // Vérifier si c'est un numéro
     const numChoice = parseInt(input.trim());
     if (numChoice >= 1 && numChoice <= kingdoms.length) {
       selectedKingdom = kingdoms[numChoice - 1];
     } else {
-      // Chercher par nom
       const inputName = input.trim().toUpperCase();
       selectedKingdom = kingdoms.find(k => 
         this.game.constants.KINGDOMS[k].name.toUpperCase() === inputName ||
@@ -265,7 +272,6 @@ export class CommandHandler {
 
     const kingdomInfo = this.game.constants.KINGDOMS[selectedKingdom];
     
-    // Générer la liste des ordres
     const orderList = Object.entries(this.game.constants.ORDERS)
       .map(([key, order], index) => `${index + 1}. **${order.name}**\n   ${order.description}`)
       .join('\n\n');
@@ -338,15 +344,11 @@ export class CommandHandler {
 
     state.data.backstory = input.trim();
 
-    // Finaliser la création
     try {
       const result = await this.game.createCharacter(player.id, state.data);
       
       if (result) {
-        // Nettoyer l'état
         this.creationStates.delete(player.id);
-
-        // Récupérer le personnage créé
         const character = await this.db.getActiveCharacter(player.id);
         
         await message.reply(`🎉 **${state.data.name} EST NÉ(E) !** 🎉\n\n` +
@@ -363,11 +365,8 @@ export class CommandHandler {
           `💀 **FRICTION: ULTIMATE commence maintenant...**\n` +
           `Que les dés du destin roulent !`);
 
-        // Envoyer l'image personnalisée du personnage
         const characterImage = await this.images.getCharacterImage(character);
-        if (characterImage) {
-          await message.reply(characterImage);
-        }
+        await this.sendImage(message, characterImage);
 
       } else {
         await message.reply('❌ Erreur lors de la création du personnage. Réessayez.');
@@ -392,16 +391,11 @@ export class CommandHandler {
     const characterSheet = await this.game.generateCharacterSheet(character);
     await message.reply(characterSheet);
 
-    // Envoyer l'image du personnage
     const characterImage = await this.images.getCharacterImage(character);
-    if (characterImage) {
-      await message.reply(characterImage);
-    }
+    await this.sendImage(message, characterImage);
   }
 
   async handleMainMenu(message) {
-    const menuImage = await this.images.getMainMenuImage();
-    
     const menuText = `🎮 **FRICTION: ULTIMATE - MENU PRINCIPAL** 🎮\n\n` +
       `⚔️ **COMMANDES DISPONIBLES:**\n\n` +
       `**👤 Personnage:**\n` +
@@ -419,10 +413,8 @@ export class CommandHandler {
       `💀 **Souviens-toi:** Dans FRICTION: ULTIMATE, chaque décision peut être la dernière...`;
 
     await message.reply(menuText);
-
-    if (menuImage) {
-      await message.reply(menuImage);
-    }
+    const menuImage = await this.images.getMainMenuImage();
+    await this.sendImage(message, menuImage);
   }
 
   async handleHelp(message) {
@@ -440,7 +432,7 @@ export class CommandHandler {
       `• \`/move [lieu]\` - Se déplacer\n` +
       `• Coût en énergie selon la méthode\n` +
       `• Marche: -5%, Course: -15%, Sprint: -25%\n\n` +
-      `**📊 NIVEAUX DE PUISSANCE:**\n` +
+      `**📊 NIVEaux DE PUISSANCE:**\n` +
       `G = Très faible, F = Faible, E = Moyen-faible\n` +
       `D = Moyen, C = Moyen-fort, B = Fort, A = Très fort\n\n` +
       `**🏛️ ORDRES:**\n` +
@@ -493,13 +485,11 @@ export class CommandHandler {
       return;
     }
 
-    // Parser l'action d'attaque
     const action = {
       description: args,
-      technique: null // À extraire de la description si mention d'une technique spéciale
+      technique: null
     };
 
-    // Pour cette démo, on simule un combat contre un PNJ
     const mockTarget = {
       id: 9999,
       name: 'Brigand Local',
@@ -559,7 +549,7 @@ export class CommandHandler {
       return;
     }
 
-    const result = await this.game.learnTechnique(character.id, techniqueName.trim());
+    const result = await this.game.learnTechnique(character, techniqueName.trim());
     
     if (result.success) {
       await message.reply(`🎓 **TECHNIQUE APPRISE !**\n\n${result.message}`);
@@ -569,20 +559,17 @@ export class CommandHandler {
   }
 
   async handleGameAction(message, player, action, isGroup) {
-    // Vérifier si c'est une étape de création de personnage
     if (this.creationStates.has(player.id)) {
       const handled = await this.handleCharacterCreationStep(message, player, action);
       if (handled) return;
     }
 
-    // Sinon, traiter comme action de jeu libre
     const character = await this.db.getActiveCharacter(player.id);
     if (!character) {
       await message.reply('❌ Crée un personnage avec `/create` avant de jouer.');
       return;
     }
 
-    // Générer une réponse AI basée sur l'action du joueur
     const context = `Le joueur ${character.name} (${character.kingdom}) effectue l'action suivante dans ${character.current_location}`;
     const narration = await this.ai.generateNarration(context, action, { character });
 

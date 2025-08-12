@@ -253,6 +253,27 @@ export class GameConstants {
       ]
     };
 
+    this.TECHNIQUES = {
+      'Coup Puissant': {
+        type: 'Combat',
+        powerLevel: 'D',
+        description: 'Une attaque de base puissante.',
+        requirements: { level: 3, strength: 12 }
+      },
+      'Guérison Légère': {
+        type: 'Magie Sacrée',
+        powerLevel: 'E',
+        description: 'Soigne les blessures mineures.',
+        requirements: { level: 2, intelligence: 10 }
+      },
+      'Tir Vif': {
+        type: 'Distance',
+        powerLevel: 'D',
+        description: 'Un tir rapide mais peu précis.',
+        requirements: { level: 3, agility: 12 }
+      }
+    };
+
     this.KINGDOM_RESPAWN_LOCATIONS = {
       'AEGYRIA': 'Forteresse Dorée d\'Aegyria',
       'SOMBRENUIT': 'Auberge de la Lune Noire',

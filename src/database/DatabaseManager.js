@@ -58,6 +58,7 @@ export class DatabaseManager {
         equipment TEXT DEFAULT '[]',
         skills TEXT DEFAULT '[]',
         inventory TEXT DEFAULT '[]',
+        money INTEGER DEFAULT 100,
         backstory TEXT,
         current_location TEXT DEFAULT 'Cité Fracturée',
         creation_date DATETIME DEFAULT CURRENT_TIMESTAMP,

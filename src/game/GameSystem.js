@@ -180,17 +180,32 @@ export class GameSystem {
       [characterId]
     );
 
-    // Respawn dans une auberge du royaume
-    const respawnLocation = this.constants.KINGDOM_RESPAWN_LOCATIONS[character.kingdom];
+    // 1. Pénalité sur l'argent : perte de 25%
+    const moneyLost = Math.floor(character.money * 0.25);
+    const newMoney = character.money - moneyLost;
+
+    // 2. Pénalité sur l'inventaire : perte d'un objet aléatoire (s'il y en a)
+    let inventory = JSON.parse(character.inventory);
+    let itemLost = null;
+    if (inventory.length > 0) {
+      const lostItemIndex = Math.floor(Math.random() * inventory.length);
+      itemLost = inventory.splice(lostItemIndex, 1)[0];
+    }
+    const newInventory = JSON.stringify(inventory);
+
+    // 3. Respawn dans une auberge du royaume
+    const respawnLocation = this.constants.KINGDOM_RESPAWN_LOCATIONS[character.kingdom] || 'Une auberge miteuse';
     
     await this.db.updateCharacterStats(characterId, {
       health_current: character.health_max,
       energy_current: character.energy_max,
-      current_location: respawnLocation
+      current_location: respawnLocation,
+      money: newMoney,
+      inventory: newInventory
     });
 
-    // Perte d'objets et d'argent (à implémenter)
-    // TODO: Gérer l'inventaire et la monnaie
+    // TODO: Inform the player about what they lost
+    console.log(`Player ${character.name} died. Lost ${moneyLost} money and item: ${itemLost ? itemLost.name : 'nothing'}.`);
   }
 
   async modifyEnergy(characterId, change) {
@@ -311,9 +326,8 @@ ${techniques.map(t => `• ${t.technique_name} (${t.power_level})`).join('\n')}
   }
 
   // Système d'apprentissage
-  async learnTechnique(characterId, techniqueName, teacherId = null) {
-    // Vérifier les prérequis (à implémenter)
-    const canLearn = await this.checkLearningRequirements(characterId, techniqueName);
+  async learnTechnique(character, techniqueName) {
+    const canLearn = await this.checkLearningRequirements(character, techniqueName);
     
     if (!canLearn.success) {
       return canLearn;
@@ -321,7 +335,7 @@ ${techniques.map(t => `• ${t.technique_name} (${t.power_level})`).join('\n')}
 
     // Ajouter la technique
     await this.db.addLearnedTechnique(
-      characterId,
+      character.id,
       techniqueName,
       canLearn.techniqueData.type,
       canLearn.techniqueData.powerLevel
@@ -329,20 +343,39 @@ ${techniques.map(t => `• ${t.technique_name} (${t.power_level})`).join('\n')}
 
     return {
       success: true,
-      message: `Tu as appris: ${techniqueName} !`
+      message: `Tu as appris la technique: **${techniqueName}** !`
     };
   }
 
-  async checkLearningRequirements(characterId, techniqueName) {
-    // TODO: Implémenter les conditions d'apprentissage
-    // (présence d'un maître, manuscrits, prérequis de niveau, etc.)
-    
+  async checkLearningRequirements(character, techniqueName) {
+    const technique = this.constants.TECHNIQUES[techniqueName];
+
+    if (!technique) {
+      return { success: false, message: 'Cette technique est inconnue du monde.' };
+    }
+
+    const requirements = technique.requirements;
+    if (!requirements) {
+      return { success: true, techniqueData: technique }; // No requirements
+    }
+
+    if (requirements.level && character.level < requirements.level) {
+      return { success: false, message: `Niveau insuffisant. Requis: ${requirements.level}, Tu as: ${character.level}.` };
+    }
+    if (requirements.strength && character.strength < requirements.strength) {
+      return { success: false, message: `Force insuffisante. Requis: ${requirements.strength}, Tu as: ${character.strength}.` };
+    }
+    if (requirements.intelligence && character.intelligence < requirements.intelligence) {
+      return { success: false, message: `Intelligence insuffisante. Requis: ${requirements.intelligence}, Tu as: ${character.intelligence}.` };
+    }
+    if (requirements.agility && character.agility < requirements.agility) {
+      return { success: false, message: `Agilité insuffisante. Requis: ${requirements.agility}, Tu as: ${character.agility}.` };
+    }
+    // TODO: Add item requirement check (e.g., needs a specific book from inventory)
+
     return {
       success: true,
-      techniqueData: {
-        type: 'Combat',
-        powerLevel: 'G'
-      }
+      techniqueData: technique
     };
   }
 }
